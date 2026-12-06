@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Газонюх: The Game</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#160d25;color:#fff;font-family:Arial,sans-serif;touch-action:manipulation}
+body{padding:10px;display:flex;justify-content:center}.app{width:min(720px,100%)}
+header{text-align:center;margin:5px 0 12px}h1{font-size:clamp(34px,9vw,58px);margin:0;color:#d4ff48;text-shadow:3px 4px #a33b9c;font-weight:1000;letter-spacing:1px}.tag{font-size:12px;letter-spacing:3px;color:#ff9bd1;font-weight:bold}
+.panel{background:#302044;border:2px solid #8451a2;border-radius:16px;padding:10px;box-shadow:0 6px 0 #090611}
+.stats{display:flex;gap:7px;margin-bottom:9px}.stat{flex:1;background:#170f26;border-radius:10px;text-align:center;padding:8px 3px}.stat small{display:block;color:#cbb6db;font-weight:bold;font-size:10px}.stat b{font-size:22px;color:#d4ff48}
+#field{width:100%;height:auto;display:block;border:2px solid #bd8bd0;border-radius:10px;background:#34234d;touch-action:none}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+button{border:0;border-radius:12px;background:#d4ff48;color:#21142d;font-weight:900;font-size:16px;padding:16px 5px;min-height:56px;box-shadow:0 4px #83a925;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+button:active{transform:translateY(3px);box-shadow:0 1px #83a925}
+#start{width:100%;margin-top:10px;background:#ff8bc9;box-shadow:0 4px #a83b79}
+.note{text-align:center;font-size:12px;line-height:1.45;color:#d7c8e2;margin:9px 2px}
+.leaders{margin-top:12px;background:#241832;border:1px solid #71448b;border-radius:14px;padding:12px}.leaders h2{margin:0 0 8px;color:#d4ff48;font-size:20px}.row{display:flex;justify-content:space-between;background:#38264c;margin:5px 0;padding:9px;border-radius:8px;font-size:13px;font-weight:bold}.row:first-of-type{outline:2px solid #d4ff48}
+#message{font-weight:bold;color:#ffe58a;text-align:center;min-height:22px;margin-top:8px}
+</style>
+</head>
+<body><main class="app">
+<header><h1>ГАЗОНЮХ</h1><div class="tag">THE GAME · ПОЙМАЙ ИХ ВСЕХ</div></header>
+<section class="panel">
+<div class="stats"><div class="stat"><small>ОЧКИ</small><b id="score">0</b></div><div class="stat"><small>ВРЕМЯ</small><b id="time">45</b></div><div class="stat"><small>РЕКОРД</small><b id="best">0</b></div></div>
+<canvas id="field" width="600" height="420"></canvas>
+<div class="controls"><button id="left">◀ ВЛЕВО</button><button id="right">ВПРАВО ▶</button></div>
+<button id="start">НАЧАТЬ ИГРУ</button>
+<div id="message">Нажми «НАЧАТЬ ИГРУ». Затем лови облака касанием!</div>
+<div class="note">Управляй Глебом стрелками и подставляй его под падающие облака. Когда облако коснётся героя, он автоматически его поймает. Промахи не засчитываются!</div>
+</section>
+<section class="leaders"><h2>🏆 ЛИДЕРБОРД</h2><div class="row"><span>🥇 Глеб · Главный газонюх</span><b>999 999</b></div><div class="row"><span>🥈 Денис · Стажёр</span><b>8 420</b></div><div class="row"><span>🥉 Твой рекорд</span><b id="leaderScore">0</b></div><p style="font-size:12px;color:#cbb6db">Глеб всегда первый. Так постановил совет директоров.</p></section>
+</main>
+<script>
+(function(){
+const canvas=document.getElementById('field'),ctx=canvas.getContext('2d');
+const el=id=>document.getElementById(id);
+let score=0,time=45,best=0,active=false,last=0,spawn=0,clouds=[],px=300,left=false,right=false,missed=0,flash=0;
+try{best=Number(localStorage.getItem('gazonuhBestV4')||0)}catch(e){}
+el('best').textContent=best;el('leaderScore').textContent=best;
+
+function draw(){
+ const g=ctx.createLinearGradient(0,0,0,420);g.addColorStop(0,'#613a79');g.addColorStop(1,'#19152c');
+ ctx.fillStyle=g;ctx.fillRect(0,0,600,420);
+ ctx.fillStyle='#f9e9a7';ctx.beginPath();ctx.arc(510,70,30,0,Math.PI*2);ctx.fill();
+ for(let i=0;i<8;i++){
+   let x=i*82,h=70+(i*29)%80;ctx.fillStyle='#39264d';ctx.fillRect(x,300-h,62,h);
+   ctx.fillStyle='#b9ff5555';for(let y=320-h;y<290;y+=22)ctx.fillRect(x+12,y,7,7);
+ }
+ ctx.fillStyle='#171326';ctx.fillRect(0,365,600,55);ctx.fillStyle='#d4ff48';ctx.fillRect(0,365,600,4);
+
+ // Падающие облака. Их нельзя собирать касанием экрана.
+ clouds.forEach(o=>{
+   ctx.save();ctx.translate(o.x,o.y);ctx.shadowColor='#c8ff55';ctx.shadowBlur=14;
+   ctx.fillStyle='#c8ff72';ctx.strokeStyle='#4b9d50';ctx.lineWidth=3;ctx.beginPath();
+   ctx.arc(-14,3,15,0,Math.PI*2);ctx.arc(0,-8,18,0,Math.PI*2);ctx.arc(16,2,14,0,Math.PI*2);ctx.arc(2,10,17,0,Math.PI*2);
+   ctx.fill();ctx.stroke();ctx.shadowBlur=0;ctx.fillStyle='#315b39';ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('ПФФ!',0,5);ctx.restore();
+ });
+
+ // Глеб и его банка-ловушка.
+ ctx.fillStyle='#080611';ctx.beginPath();ctx.ellipse(px,365,33,7,0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#171326';ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(px-9,340);ctx.lineTo(px-13,359);ctx.moveTo(px+9,340);ctx.lineTo(px+13,359);ctx.stroke();
+ ctx.fillStyle='#a94b9d';ctx.fillRect(px-20,306,40,40);
+ ctx.fillStyle='#efbd91';ctx.beginPath();ctx.arc(px,284,21,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#302039';ctx.beginPath();ctx.arc(px,278,21,Math.PI,Math.PI*2);ctx.fill();ctx.fillRect(px-20,276,40,6);
+ ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.strokeRect(px-17,281,14,11);ctx.strokeRect(px+3,281,14,11);ctx.beginPath();ctx.moveTo(px-3,286);ctx.lineTo(px+3,286);ctx.stroke();
+ // Банка в руках
+ ctx.fillStyle='#e7fbff';ctx.fillRect(px+19,314,22,32);ctx.strokeStyle='#fff';ctx.strokeRect(px+19,314,22,32);
+ ctx.fillStyle='#d4ff48';ctx.fillRect(px+18,310,24,5);
+ if(flash>0){
+   ctx.fillStyle='rgba(212,255,72,'+(Math.min(.5,flash*.5))+')';
+   ctx.beginPath();ctx.arc(px,320,48,0,Math.PI*2);ctx.fill();
+ }
+ ctx.fillStyle='#fff';ctx.font='bold 13px Arial';ctx.textAlign='center';
+ ctx.fillText('ПРОМАХИ: '+missed,300,22);
+}
+function ui(){el('score').textContent=score;el('time').textContent=Math.ceil(time);el('best').textContent=best;el('leaderScore').textContent=Math.max(best,score)}
+function end(){
+ active=false;best=Math.max(best,score);
+ try{localStorage.setItem('gazonuhBestV4',best)}catch(e){}
+ ui();el('message').textContent='Раунд окончен! Результат: '+score+'. Глеб всё равно чемпион.';
+ el('start').textContent='ИГРАТЬ ЕЩЁ РАЗ';
+}
+function frame(now){
+ if(!active)return;
+ let dt=Math.min(40,now-last);last=now;time-=dt/1000;spawn+=dt;flash=Math.max(0,flash-dt/1000);
+ if(left)px-=dt*.34;if(right)px+=dt*.34;px=Math.max(28,Math.min(572,px));
+ if(spawn>Math.max(420,1050-score*1.5)){
+   spawn=0;clouds.push({x:28+Math.random()*544,y:-28,v:105+Math.random()*65+score*.10});
+ }
+ const kept=[];
+ for(const o of clouds){
+   o.y+=o.v*dt/1000;
+   // Автоматический захват: облако должно упасть прямо на Глеба.
+   if(o.y>=322 && o.y<=365 && Math.abs(o.x-px)<43){
+     score+=10;flash=.28;el('message').textContent='ГЛЕБ ПОЙМАЛ ОБЛАКО! +10';
+   } else if(o.y>390){
+     missed++;
+     if(missed%3===0)el('message').textContent='Три облака мимо. Подлавливай их героем!';
+   } else kept.push(o);
+ }
+ clouds=kept;
+ draw();ui();
+ if(time<=0){end();draw();return}
+ requestAnimationFrame(frame);
+}
+function start(){
+ score=0;time=45;spawn=0;clouds=[];px=300;missed=0;flash=0;left=false;right=false;active=true;
+ el('start').textContent='ПЕРЕЗАПУСТИТЬ';el('message').textContent='Охота началась! Двигайся под облака, Глеб поймает их сам.';
+ ui();last=performance.now();draw();requestAnimationFrame(frame);
+}
+el('start').addEventListener('click',start);
+
+// Кнопки используют только Pointer Events: без двойных срабатываний на iPhone.
+function bindButton(id,dir){
+ const b=el(id);
+ const down=e=>{e.preventDefault();if(dir==='left')left=true;else right=true;try{b.setPointerCapture(e.pointerId)}catch(_){}};
+ const up=e=>{e.preventDefault();if(dir==='left')left=false;else right=false;};
+ b.addEventListener('pointerdown',down);
+ b.addEventListener('pointerup',up);
+ b.addEventListener('pointercancel',up);
+ b.addEventListener('lostpointercapture',up);
+}
+bindButton('left','left');bindButton('right','right');
+document.addEventListener('keydown',e=>{
+ if(e.key==='ArrowLeft')left=true;
+ if(e.key==='ArrowRight')right=true;
+});
+document.addEventListener('keyup',e=>{
+ if(e.key==='ArrowLeft')left=false;
+ if(e.key==='ArrowRight')right=false;
+});
+window.addEventListener('blur',()=>{left=false;right=false});
+draw();ui();
+})();
+</script>
+</body></html>
